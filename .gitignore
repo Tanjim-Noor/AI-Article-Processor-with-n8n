@@ -1,0 +1,77 @@
+# .gitignore for AI Agent Project with n8n
+# Generated to ignore OS, editor, node, docker, and n8n runtime artifacts
+
+# Node
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# Logs
+logs/
+*.log
+*.log.*
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Environment files
+.env
+.env.local
+.env.*
+!.env.example
+
+# Build / output
+dist/
+build/
+.cache/
+coverage/
+
+# Editor and IDE
+.vscode/
+.idea/
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+
+# Docker
+docker-compose.override.yml
+.env.docker
+.docker/
+
+# SQLite and database files (n8n stores DB in data/ by default)
+data/*.sqlite
+data/*.sqlite-shm
+data/*.sqlite-wal
+data/*.db
+
+# n8n runtime/storage
+storage/
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+venv/
+.envrc
+.venv/
+
+# Misc
+*.zip
+*.tar.gz
+*.tgz
+.idea/
+
+# Temporary files
+*.tmp
+*.temp
+~*$
+
+# JetBrains
+.idea/
+
+# Keep node lock files tracked (tracked files are important for deterministic installs)
+# package-lock.json and yarn.lock should remain in source control
