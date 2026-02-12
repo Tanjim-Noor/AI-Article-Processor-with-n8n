@@ -1,0 +1,132 @@
+{
+  "name": "AI Article Processing Workflow - Gemini AI Agent (FIXED)",
+  "nodes": [
+    {
+      "id": "webhook-trigger",
+      "name": "Webhook Trigger",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 1,
+      "position": [100, 300],
+      "parameters": {
+        "path": "article-processor",
+        "httpMethod": "POST",
+        "responseMode": "responseNode"
+      }
+    },
+    {
+      "id": "fetch-article-content",
+      "name": "Fetch Article Content",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [350, 300],
+      "parameters": {
+        "url": "={{$json.body.article_url}}",
+        "options": {
+          "response": "text"
+        },
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "User-Agent",
+              "value": "n8n-article-processor/2.0"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "extract-text",
+      "name": "Extract Text Content",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [600, 300],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const html = items[0].json;\n\nlet text = html.replace(/<[^>]*>/g, '');\ntext = text\n  .replace(/&nbsp;/g, ' ')\n  .replace(/&quot;/g, '\"')\n  .replace(/&#39;/g, \"'\")\n  .replace(/&amp;/g, '&')\n  .replace(/&lt;/g, '<')\n  .replace(/&gt;/g, '>')\n  .replace(/\\s+/g, ' ')\n  .trim();\n\nreturn [{\n  json: {\n    cleaned_text: text.slice(0, 6000),\n    source_url: $node['Webhook Trigger'].json.body.article_url,\n    email: $node['Webhook Trigger'].json.body.email,\n    session_id: $node['Webhook Trigger'].json.body.session_id\n  }\n}];"
+      }
+    },
+    {
+      "id": "gemini-model",
+      "name": "Gemini Chat Model",
+      "type": "n8n-nodes-langchain.lmchatgooglegemini",
+      "typeVersion": 1,
+      "position": [650, 100],
+      "parameters": {
+        "model": "gemini-1.5-pro",
+        "temperature": 0.6
+      },
+      "credentials": {
+        "googleAi": {
+          "id": "YOUR_GEMINI_CREDENTIAL_ID",
+          "name": "Google Gemini"
+        }
+      }
+    },
+    {
+      "id": "summarize-agent",
+      "name": "Summarize Article (AI Agent)",
+      "type": "n8n-nodes-langchain.agent",
+      "typeVersion": 1,
+      "position": [900, 100],
+      "parameters": {
+        "prompt": "Summarize the following article in 3–5 concise sentences. Focus on the core ideas only.\n\n{{$json.cleaned_text}}",
+        "languageModel": "={{$node['Gemini Chat Model'].json}}"
+      }
+    },
+    {
+      "id": "insights-agent",
+      "name": "Extract Insights (AI Agent)",
+      "type": "n8n-nodes-langchain.agent",
+      "typeVersion": 1,
+      "position": [900, 500],
+      "parameters": {
+        "prompt": "Extract 3–5 key insights from the article below. Return a numbered list only.\n\n{{$json.cleaned_text}}",
+        "languageModel": "={{$node['Gemini Chat Model'].json}}"
+      }
+    },
+    {
+      "id": "format-results",
+      "name": "Format AI Results",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1150, 300],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const summary = items[0].json.output || '';\nconst insights = items[1].json.output || '';\n\nreturn [{\n  json: {\n    summary: summary.trim(),\n    insights: insights.trim(),\n    session_id: items[0].json.session_id,\n    email: items[0].json.email,\n    source_url: items[0].json.source_url\n  }\n}];"
+      }
+    },
+    {
+      "id": "respond",
+      "name": "Respond to Webhook",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [1400, 300],
+      "parameters": {
+        "responseBody": "{ \"status\": \"success\", \"session_id\": \"{{$json.session_id}}\", \"model\": \"gemini-1.5-pro\" }"
+      }
+    }
+  ],
+  "connections": {
+    "Webhook Trigger": {
+      "main": [[{ "node": "Fetch Article Content", "type": "main", "index": 0 }]]
+    },
+    "Fetch Article Content": {
+      "main": [[{ "node": "Extract Text Content", "type": "main", "index": 0 }]]
+    },
+    "Extract Text Content": {
+      "main": [
+        [{ "node": "Summarize Article (AI Agent)", "type": "main", "index": 0 }],
+        [{ "node": "Extract Insights (AI Agent)", "type": "main", "index": 0 }]
+      ]
+    },
+    "Summarize Article (AI Agent)": {
+      "main": [[{ "node": "Format AI Results", "type": "main", "index": 0 }]]
+    },
+    "Extract Insights (AI Agent)": {
+      "main": [[{ "node": "Format AI Results", "type": "main", "index": 1 }]]
+    },
+    "Format AI Results": {
+      "main": [[{ "node": "Respond to Webhook", "type": "main", "index": 0 }]]
+    }
+  }
+}

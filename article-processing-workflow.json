@@ -1,0 +1,299 @@
+{
+  "name": "AI Article Processing Workflow - Gemini AI Agent Edition v2",
+  "description": "Advanced article processing workflow with AI Agent Nodes and Google Gemini for summarization and insights extraction",
+  "nodes": [
+    {
+      "parameters": {
+        "path": "article-processor",
+        "httpMethod": "POST",
+        "responseMode": "immediately",
+        "options": {}
+      },
+      "id": "webhook-trigger",
+      "name": "Webhook Trigger",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 1.1,
+      "position": [100, 300]
+    },
+    {
+      "parameters": {
+        "url": "={{$json.body.article_url}}",
+        "authentication": "generic",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "User-Agent",
+              "value": "n8n-article-processor/2.0"
+            }
+          ]
+        },
+        "options": {
+          "response": "text"
+        }
+      },
+      "id": "fetch-article-content",
+      "name": "Fetch Article Content",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [350, 300]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Extract clean text from HTML content\nconst html = items[0].body;\n\n// Remove HTML tags\nlet text = html.replace(/<[^>]*>/g, '');\n\n// Decode HTML entities\ntext = text\n  .replace(/&nbsp;/g, ' ')\n  .replace(/&quot;/g, '\"')\n  .replace(/&#39;/g, \"'\")\n  .replace(/&amp;/g, '&')\n  .replace(/&lt;/g, '<')\n  .replace(/&gt;/g, '>');\n\n// Remove extra whitespace\ntext = text.replace(/\\n\\s*\\n/g, '\\n').trim();\n\nreturn [{\n  json: {\n    cleaned_text: text.substring(0, 3000),\n    source_url: items[0].body.article_url,\n    session_id: items[0].body.session_id,\n    email: items[0].body.email\n  }\n}];"
+      },
+      "id": "extract-text-content",
+      "name": "Extract Text Content",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [600, 300]
+    },
+    {
+      "parameters": {
+        "prompt": "You are an expert article summarizer. Analyze the following article text and provide a clear, concise summary in 3-5 sentences that captures the essential points and main ideas. Be precise and informative.\n\nArticle Text:\n{{$json.cleaned_text}}\n\nProvide only the summary, nothing else.",
+        "options": {}
+      },
+      "id": "summarize-article-agent",
+      "name": "Summarize Article (AI Agent)",
+      "type": "n8n-nodes-langchain.agent",
+      "typeVersion": 1,
+      "position": [850, 100],
+      "credentials": {
+        "googleSheetsOAuth2": {
+          "id": "google-sheets-credential",
+          "name": "Google Sheets"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "prompt": "You are an expert at extracting key insights and takeaways from articles. Analyze the following article text and extract 3-5 key insights or valuable takeaways. Format your response as a numbered list where each insight is clear, actionable, and meaningful.\n\nArticle Text:\n{{$json.cleaned_text}}\n\nProvide only the numbered list of insights, nothing else.",
+        "options": {}
+      },
+      "id": "extract-insights-agent",
+      "name": "Extract Insights (AI Agent)",
+      "type": "n8n-nodes-langchain.agent",
+      "typeVersion": 1,
+      "position": [850, 500]
+    },
+    {
+      "parameters": {
+        "model": "gemini-1.5-pro",
+        "temperature": 0.7
+      },
+      "id": "gemini-summary-model",
+      "name": "Gemini Chat Model (Summary)",
+      "type": "n8n-nodes-langchain.lmchatgooglegemini",
+      "typeVersion": 1,
+      "position": [650, 100],
+      "credentials": {
+        "googleAi": {
+          "id": "gemini-credential",
+          "name": "Google Gemini"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "model": "gemini-1.5-pro",
+        "temperature": 0.7
+      },
+      "id": "gemini-insights-model",
+      "name": "Gemini Chat Model (Insights)",
+      "type": "n8n-nodes-langchain.lmchatgooglegemini",
+      "typeVersion": 1,
+      "position": [650, 500],
+      "credentials": {
+        "googleAi": {
+          "id": "gemini-credential",
+          "name": "Google Gemini"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Extract and format AI Agent responses\nconst summaryData = items[0];\nconst insightsData = items[1];\n\nlet summary = '';\nlet insights = '';\n\ntry {\n  if (summaryData.output) {\n    summary = typeof summaryData.output === 'string' ? summaryData.output : JSON.stringify(summaryData.output);\n  }\n  \n  if (insightsData.output) {\n    insights = typeof insightsData.output === 'string' ? insightsData.output : JSON.stringify(insightsData.output);\n  }\n} catch (e) {\n  console.log('Error processing AI output:', e);\n}\n\nreturn [{\n  json: {\n    summary: summary.trim(),\n    insights: insights.trim(),\n    session_id: summaryData.session_id || items[0].body?.session_id,\n    email: summaryData.email || items[0].body?.email,\n    source_url: summaryData.source_url || items[0].body?.article_url\n  }\n}];"
+      },
+      "id": "format-ai-results",
+      "name": "Format AI Results",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1100, 300]
+    },
+    {
+      "parameters": {
+        "operation": "appendRow",
+        "docId": {
+          "value": "{{$env.GOOGLE_SHEETS_ID}}",
+          "__rl": true
+        },
+        "sheetName": {
+          "value": "Articles",
+          "__rl": true
+        },
+        "columns": "Session ID, Article URL, Summary, Insights, Email, Timestamp",
+        "values": "{{$json.session_id}},={{$json.source_url}},={{$json.summary}},={{$json.insights}},={{$json.email}},={{new Date().toISOString()}}"
+      },
+      "id": "append-to-sheets",
+      "name": "Append to Google Sheets",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.3,
+      "position": [1350, 300],
+      "credentials": {
+        "googleSheetsOAuth2": {
+          "id": "google-sheets-credential",
+          "name": "Google Sheets"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "toEmail": "={{$json.email}}",
+        "subject": "📄 Article Summary & Insights - Session {{$json.session_id}}",
+        "emailType": "html",
+        "htmlEmail": "<html>\n<body style=\"font-family: Arial, sans-serif; line-height: 1.6; color: #333;\">\n  <h2 style=\"color: #2c3e50;\">📋 Article Summary</h2>\n  <div style=\"background-color: #f8f9fa; padding: 15px; border-left: 4px solid #3498db; margin: 15px 0;\">\n    <p>{{$json.summary}}</p>\n  </div>\n  \n  <h2 style=\"color: #2c3e50;\">💡 Key Insights</h2>\n  <div style=\"background-color: #f8f9fa; padding: 15px; border-left: 4px solid #2ecc71; margin: 15px 0;\">\n    <p style=\"white-space: pre-wrap;\">{{$json.insights}}</p>\n  </div>\n  \n  <hr style=\"border: none; border-top: 1px solid #ddd; margin: 20px 0;\">\n  \n  <p><strong>📎 Article URL:</strong><br><a href=\"{{$json.source_url}}\">{{$json.source_url}}</a></p>\n  <p><strong>🔐 Session ID:</strong> <code>{{$json.session_id}}</code></p>\n  <p><strong>⏰ Processed at:</strong> {{new Date().toLocaleString()}}</p>\n  \n  <hr style=\"border: none; border-top: 1px solid #ddd; margin: 20px 0;\">\n  <p style=\"font-size: 12px; color: #7f8c8d;\">This summary and insights were generated by AI Article Processor powered by Google Gemini 1.5 Pro with n8n AI Agents.</p>\n</body>\n</html>"
+      },
+      "id": "send-email",
+      "name": "Send Email Notification",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [1600, 300],
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "gmail-credential",
+          "name": "Gmail"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "responseBody": "{\"status\": \"success\", \"message\": \"Article processed successfully with AI Agents\", \"session_id\": \"{{$json.session_id}}\", \"processed_at\": \"{{new Date().toISOString()}}\", \"model\": \"Gemini 1.5 Pro\"}"
+      },
+      "id": "respond-to-webhook",
+      "name": "Respond to Webhook",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [1850, 300]
+    }
+  ],
+  "connections": {
+    "Webhook Trigger": {
+      "main": [
+        [
+          {
+            "node": "Fetch Article Content",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Article Content": {
+      "main": [
+        [
+          {
+            "node": "Extract Text Content",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract Text Content": {
+      "main": [
+        [
+          {
+            "node": "Summarize Article (AI Agent)",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Extract Insights (AI Agent)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gemini Chat Model (Summary)": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Summarize Article (AI Agent)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gemini Chat Model (Insights)": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Extract Insights (AI Agent)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Summarize Article (AI Agent)": {
+      "main": [
+        [
+          {
+            "node": "Format AI Results",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract Insights (AI Agent)": {
+      "main": [
+        [
+          {
+            "node": "Format AI Results",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format AI Results": {
+      "main": [
+        [
+          {
+            "node": "Append to Google Sheets",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Append to Google Sheets": {
+      "main": [
+        [
+          {
+            "node": "Send Email Notification",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Email Notification": {
+      "main": [
+        [
+          {
+            "node": "Respond to Webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {}
+}
