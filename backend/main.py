@@ -20,6 +20,7 @@ from typing import Dict, Any, Optional
 import httpx
 import structlog
 from fastapi import FastAPI, HTTPException, status
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, EmailStr, HttpUrl, Field, ValidationError
 
@@ -290,6 +291,23 @@ app = FastAPI(
     docs_url="/docs",
     redoc_url="/redoc",
     lifespan=lifespan
+)
+
+# Configure CORS to allow local development origins (any localhost port) and production hosts
+app.add_middleware(
+    CORSMiddleware,
+    # Allow any localhost / 127.0.0.1 origin (any port) during development using a regex
+    allow_origin_regex=r"^https?://(localhost|127\.0\.0\.1)(:\d+)?$",
+    allow_credentials=True,
+    allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
+    allow_headers=[
+        "Content-Type",
+        "Authorization",
+        "Accept",
+        "Origin",
+        "X-Requested-With",
+    ],
+    expose_headers=["Content-Disposition"],
 )
 
 # API endpoints
