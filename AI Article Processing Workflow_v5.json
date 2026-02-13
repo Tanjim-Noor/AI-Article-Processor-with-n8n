@@ -1,0 +1,416 @@
+{
+  "name": "AI Article Processing Workflow",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "article-processor",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "f1014411-6a77-4707-8b4c-09361a47346e",
+      "name": "Webhook Trigger",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 1,
+      "position": [
+        4896,
+        1984
+      ],
+      "webhookId": "01539a48-ffc2-4b96-8e42-d26c82ec4649"
+    },
+    {
+      "parameters": {
+        "jsCode": "const httpResponse = items[0].json;\nconst markup = httpResponse.body || httpResponse.data?.markdown || httpResponse.data?.content || '';\nconst webhookData = $node['Webhook Trigger'].json.body;\n\nlet text = markup\n  .replace(/[*_#\\-\\[\\]()]/g, '')\n  .replace(/\\n\\n+/g, '\\n')\n  .replace(/\\s+/g, ' ')\n  .trim();\n\nreturn [{\n  json: {\n    cleaned_text: text.slice(0, 8000),\n    source_url: webhookData.article_url,\n    email: webhookData.email,\n    session_id: webhookData.session_id,\n    timestamp: new Date().toISOString()\n  }\n}];"
+      },
+      "id": "f0830a27-374f-4df6-bc00-b433ec6991c2",
+      "name": "Extract & Clean Text",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        5344,
+        1984
+      ]
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=You are an expert content summarizer. Read thefollowing article and provide a concise summary in 3-5 sentences. Be clear, informative, and capture the main points.\\n\\nArticle:\\n{{ $json.cleaned_text }}\\n\\nProvide only the summary, nothing else.",
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3.1,
+      "id": "9b19d6d8-1934-4fe7-a4fa-d9533674d127",
+      "name": "Summarize Article",
+      "position": [
+        5568,
+        1728
+      ]
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=You are an expert analyst. Read the following article and extract 5 key insights or takeaways. Format as a numbered list (1. 2. 3. 4. 5.). Each insight should be concise and actionable.\\n\\nArticle:\\n{{ $json.cleaned_text }}\\n\\nProvide only the insights list, nothing else.",
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3.1,
+      "id": "f7a22c34-8ed2-4072-b635-b7ad284897df",
+      "name": "Extract Insights",
+      "position": [
+        5568,
+        2128
+      ]
+    },
+    {
+      "parameters": {
+        "modelName": "models/gemma-3-27b-it",
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1,
+      "position": [
+        5568,
+        1936
+      ],
+      "id": "c359f323-c719-4b7c-9d7b-c804339d67bf",
+      "name": "Google Gemini Model",
+      "credentials": {
+        "googlePalmApi": {
+          "id": "U2BuNHTHRQpdN8GM",
+          "name": "Google Gemini(PaLM) Api account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Format Results (defensive version)\n\nconst originalData = $node['Extract & Clean Text'].json || {};\n\n// helper: get candidate text from an item\nfunction extractText(item) {\n  return (item?.json?.output || item?.json?.text || item?.json?.result || item?.json?.answer || item?.json?.content || '')\n    .toString()\n    .trim();\n}\n\n// heuristic: detect a numbered insights list or multi-line actionable items\nfunction looksLikeInsights(text) {\n  if (!text) return false;\n  if (/\\n\\s*\\d+\\./.test(text)) return true;         // \"1. ...\" lines\n  if (/\\n\\s*\\d+\\)/.test(text)) return true;         // \"1) ...\" lines\n  if (/insight|takeaway|key point|actionable/i.test(text) && text.length > 40) return true;\n  // multiple short lines => likely insights list\n  const lines = text.split(/\\r?\\n/).filter(l => l.trim().length);\n  return lines.length >= 3 && text.length > 60;\n}\n\n// scan merged items for best candidates\nlet summary = '';\nlet insights = '';\nlet summaryIndex = -1;\nlet insightsIndex = -1;\n\nfor (let i = 0; i < items.length; i++) {\n  const txt = extractText(items[i]);\n  if (!txt) continue;\n\n  if (looksLikeInsights(txt) && insightsIndex === -1) {\n    insights = txt;\n    insightsIndex = i;\n    continue;\n  }\n\n  if (!summary && txt) {\n    summary = txt;\n    summaryIndex = i;\n  }\n}\n\n// fallback: if insights not found, try to extract numbered list from the summary candidate\nif (!insights && summary) {\n  const listMatch = summary.match(/(^|\\n)\\s*(\\d+[\\.\\)]\\s+.+?)(?=(\\n\\s*\\d+[\\.\\)]|\\n{2,}|$))/gs);\n  if (listMatch && listMatch.length) {\n    insights = listMatch.map(s => s.trim()).join('\\n');\n    // remove extracted list from summary (optional)\n    summary = summary.replace(insights, '').trim();\n    insightsIndex = summaryIndex;\n  }\n}\n\n// final fallbacks\nif (!summary) {\n  // take the first non-empty item if still empty\n  for (let i = 0; i < items.length; i++) {\n    const txt = extractText(items[i]);\n    if (txt) {\n      summary = txt;\n      summaryIndex = i;\n      break;\n    }\n  }\n}\n\nif (!insights) {\n  // leave empty string but mark in debug\n  insights = '';\n}\n\n// trim and cap length (optional)\nsummary = summary.trim();\ninsights = insights.trim();\n\n// return payload (keeps original fields + small debug info)\nreturn [{\n  json: {\n    summary,\n    insights,\n    session_id: originalData.session_id || null,\n    email: originalData.email || null,\n    source_url: originalData.source_url || null,\n    timestamp: originalData.timestamp || new Date().toISOString(),\n    _debug: {\n      summaryIndex,\n      insightsIndex\n    }\n  }\n}];"
+      },
+      "id": "53571dd8-6310-4ccd-95c2-9c46d142aba7",
+      "name": "Format Results",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        6160,
+        1984
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "1_RUMCKLxEMtP91VVbHMMSHfhd_uWLYtt9dVkFCuTqUE",
+          "mode": "list",
+          "cachedResultName": "n8n Ostad Assignment",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1_RUMCKLxEMtP91VVbHMMSHfhd_uWLYtt9dVkFCuTqUE/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "gid=0",
+          "mode": "list",
+          "cachedResultName": "Sheet1",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1_RUMCKLxEMtP91VVbHMMSHfhd_uWLYtt9dVkFCuTqUE/edit#gid=0"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "session_id": "={{ $json.session_id }}",
+            "article_url": "={{ $json.source_url }}",
+            "summary": "={{ $json.summary }}",
+            "insights": "={{ $json.insights }}",
+            "email": "={{ $json.email }}",
+            "timestamp": "={{ $json.timestamp }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "session_id",
+              "displayName": "session_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "article_url",
+              "displayName": "article_url",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "summary",
+              "displayName": "summary",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "insights",
+              "displayName": "insights",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "email",
+              "displayName": "email",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "timestamp",
+              "displayName": "timestamp",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "id": "234ae3f6-c77e-4d0a-9b8e-8ac1851f6f5f",
+      "name": "Google Sheets - Append Row",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4,
+      "position": [
+        6416,
+        1872
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "BICZvAUNBGPzZzW7",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $json.email }}",
+        "subject": "=📄 Article Summary & Insights - Session {{ $json.session_id }}",
+        "message": "=Hello!  Here's your article summary and insights:  **Summary:** {{ $json.summary }}  **Key Insights:** {{ $json.insights }}  **Source:** {{ $json.source_url }}  Best regards, AI Article Processor",
+        "options": {}
+      },
+      "id": "44211404-678b-4ce8-aa1c-32a7c832dc43",
+      "name": "Send Email to User",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2,
+      "position": [
+        6416,
+        2064
+      ],
+      "webhookId": "379d8f11-3a28-489b-8927-03915a05f7f1",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "WP92iARETfq8rIQc",
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "id": "4862d5a2-ce81-4b03-9827-b83a0bbd056d",
+      "name": "Respond to Webhook",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [
+        6640,
+        1968
+      ]
+    },
+    {
+      "parameters": {
+        "url": "={{ $node['Webhook Trigger'].json.body.article_url }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        5104,
+        1984
+      ],
+      "id": "123511b3-8cc4-424e-a06b-091d0875e978",
+      "name": "HTTP Request"
+    },
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [
+        5936,
+        1968
+      ],
+      "id": "5270740d-d652-4870-9f77-a41a2823000e",
+      "name": "Merge",
+      "alwaysOutputData": true,
+      "executeOnce": false,
+      "retryOnFail": false
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Webhook Trigger": {
+      "main": [
+        [
+          {
+            "node": "HTTP Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract & Clean Text": {
+      "main": [
+        [
+          {
+            "node": "Summarize Article",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Extract Insights",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Summarize Article": {
+      "main": [
+        [
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Gemini Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Summarize Article",
+            "type": "ai_languageModel",
+            "index": 0
+          },
+          {
+            "node": "Extract Insights",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format Results": {
+      "main": [
+        [
+          {
+            "node": "Google Sheets - Append Row",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Send Email to User",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Sheets - Append Row": {
+      "main": [
+        [
+          {
+            "node": "Respond to Webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Email to User": {
+      "main": [
+        [
+          {
+            "node": "Respond to Webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract Insights": {
+      "main": [
+        [
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "HTTP Request": {
+      "main": [
+        [
+          {
+            "node": "Extract & Clean Text",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Merge": {
+      "main": [
+        [
+          {
+            "node": "Format Results",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": false,
+    "timeSavedMode": "fixed",
+    "timezone": "Asia/Dhaka",
+    "callerPolicy": "workflowsFromSameOwner"
+  },
+  "versionId": "68e82138-d2f5-459e-bd4e-35645474022f",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "7cf1ba9878b976b0c6fb2c66f2965884030d45313821dc04f658b91501afa133"
+  },
+  "id": "zjG8px1tbsiNgqeh",
+  "tags": []
+}
