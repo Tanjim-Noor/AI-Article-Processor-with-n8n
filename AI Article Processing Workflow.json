@@ -1,0 +1,272 @@
+{
+  "name": "AI Article Processing Workflow",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "article-processor",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "2469a077-6135-4d86-a671-5de8f9c931ec",
+      "name": "Webhook Trigger",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 1,
+      "position": [
+        3664,
+        -80
+      ],
+      "webhookId": "01539a48-ffc2-4b96-8e42-d26c82ec4649"
+    },
+    {
+      "parameters": {
+        "jsCode": "const html = items[0].json;\n\nlet text = html.replace(/<[^>]*>/g, '');\ntext = text\n  .replace(/&nbsp;/g, ' ')\n  .replace(/&quot;/g, '\"')\n  .replace(/&#39;/g, \"'\")\n  .replace(/&amp;/g, '&')\n  .replace(/&lt;/g, '<')\n  .replace(/&gt;/g, '>')\n  .replace(/\\s+/g, ' ')\n  .trim();\n\nreturn [{\n  json: {\n    cleaned_text: text.slice(0, 6000),\n    source_url: $node['Webhook Trigger'].json.body.article_url,\n    email: $node['Webhook Trigger'].json.body.email,\n    session_id: $node['Webhook Trigger'].json.body.session_id\n  }\n}];"
+      },
+      "id": "e63d8416-2969-4708-9929-fabce6a42ba9",
+      "name": "Extract Text Content",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        4032,
+        -48
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const summary = items[0].json.output || '';\nconst insights = items[1].json.output || '';\n\nreturn [{\n  json: {\n    summary: summary.trim(),\n    insights: insights.trim(),\n    session_id: items[0].json.session_id,\n    email: items[0].json.email,\n    source_url: items[0].json.source_url\n  }\n}];"
+      },
+      "id": "c7e0d6c6-528c-460a-929b-b5d3473c6e2f",
+      "name": "Format AI Results",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        4720,
+        -80
+      ]
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "id": "ef2c187a-8a5e-4019-847c-968a2e493f57",
+      "name": "Respond to Webhook",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [
+        4960,
+        -80
+      ]
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3.1,
+      "position": [
+        4352,
+        -400
+      ],
+      "id": "c3d881ba-e362-441e-8d1c-b718e4480752",
+      "name": "AI Agent"
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3.1,
+      "position": [
+        4368,
+        128
+      ],
+      "id": "92bbae77-bdf3-4eb8-a2d6-b3358c02e6f0",
+      "name": "AI Agent1"
+    },
+    {
+      "parameters": {},
+      "type": "@n8n/n8n-nodes-langchain.memoryBufferWindow",
+      "typeVersion": 1.3,
+      "position": [
+        4496,
+        -160
+      ],
+      "id": "a12ddbad-55b2-4979-9fc7-f340af2847cb",
+      "name": "Simple Memory"
+    },
+    {
+      "parameters": {},
+      "type": "@n8n/n8n-nodes-langchain.memoryBufferWindow",
+      "typeVersion": 1.3,
+      "position": [
+        4464,
+        368
+      ],
+      "id": "e9db2d8f-d1cc-4f54-ad2a-f4df5965b900",
+      "name": "Simple Memory1"
+    },
+    {
+      "parameters": {
+        "modelName": "models/gemma-3-27b-it",
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1,
+      "position": [
+        4240,
+        336
+      ],
+      "id": "f0ae9185-81c3-4529-af37-29c4ca93f908",
+      "name": "Google Gemini Chat Model",
+      "credentials": {
+        "googlePalmApi": {
+          "id": "U2BuNHTHRQpdN8GM",
+          "name": "Google Gemini(PaLM) Api account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "modelName": "models/gemma-3-27b-it",
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1,
+      "position": [
+        4336,
+        -128
+      ],
+      "id": "149d8641-c6a5-46f1-b419-6d1476f66b80",
+      "name": "Google Gemini Chat Model1",
+      "credentials": {
+        "googlePalmApi": {
+          "id": "U2BuNHTHRQpdN8GM",
+          "name": "Google Gemini(PaLM) Api account"
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Webhook Trigger": {
+      "main": [
+        [
+          {
+            "node": "Extract Text Content",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract Text Content": {
+      "main": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "AI Agent1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format AI Results": {
+      "main": [
+        [
+          {
+            "node": "Respond to Webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Agent": {
+      "main": [
+        [
+          {
+            "node": "Format AI Results",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Agent1": {
+      "main": [
+        [
+          {
+            "node": "Format AI Results",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Simple Memory": {
+      "ai_memory": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_memory",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Simple Memory1": {
+      "ai_memory": [
+        [
+          {
+            "node": "AI Agent1",
+            "type": "ai_memory",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Gemini Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "AI Agent1",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Gemini Chat Model1": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": false,
+    "timeSavedMode": "fixed",
+    "timezone": "Asia/Dhaka",
+    "callerPolicy": "workflowsFromSameOwner"
+  },
+  "versionId": "bf947c00-ee93-4412-977d-1c103580ebb9",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "7cf1ba9878b976b0c6fb2c66f2965884030d45313821dc04f658b91501afa133"
+  },
+  "id": "zjG8px1tbsiNgqeh",
+  "tags": []
+}
