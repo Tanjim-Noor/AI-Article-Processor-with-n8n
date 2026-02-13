@@ -23,6 +23,9 @@ Thumbs.db
 .env.*
 !.env.example
 
+# Local secret credentials (ignore client ID/secret JSON files)
+client id and secret/
+
 # Build / output
 dist/
 build/
