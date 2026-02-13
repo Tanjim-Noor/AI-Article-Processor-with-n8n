@@ -1,0 +1,318 @@
+{
+  "name": "AI Article Processing Workflow - Complete with Firecrawl",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "article-processor",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "2469a077-6135-4d86-a671-5de8f9c931ec",
+      "name": "Webhook Trigger",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 1,
+      "position": [
+        240,
+        0
+      ],
+      "webhookId": "01539a48-ffc2-4b96-8e42-d26c82ec4649"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.firecrawl.dev/v0/scrape",
+        "authentication": "predefined",
+        "nodeCredentialType": "httpHeaderAuth",
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "body": "json",
+        "bodyParametersJson": "{\n  \"url\": \"{{ $json.body.article_url }}\",\n  \"timeout\": 30000,\n  \"includeMarkdown\": true\n}",
+        "options": {}
+      },
+      "id": "a45b3c2d-8f6e-4a7b-9c1d-e2f3a4b5c6d7",
+      "name": "Firecrawl - Fetch Article",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [
+        480,
+        0
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "YOUR_FIRECRAWL_API_KEY_ID",
+          "name": "Firecrawl API Key"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const firecrawlResponse = items[0].json;\nconst markup = firecrawlResponse.data?.markdown || firecrawlResponse.data?.content || '';\nconst webhookData = $node['Webhook Trigger'].json.body;\n\nlet text = markup\n  .replace(/[*_#\\-\\[\\]()]/g, '')\n  .replace(/\\n\\n+/g, '\\n')\n  .replace(/\\s+/g, ' ')\n  .trim();\n\nreturn [{\n  json: {\n    cleaned_text: text.slice(0, 8000),\n    source_url: webhookData.article_url,\n    email: webhookData.email,\n    session_id: webhookData.session_id,\n    timestamp: new Date().toISOString()\n  }\n}];"
+      },
+      "id": "e63d8416-2969-4708-9929-fabce6a42ba9",
+      "name": "Extract & Clean Text",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        720,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "prompt": "You are an expert content summarizer. Read the following article and provide a concise summary in 3-5 sentences. Be clear, informative, and capture the main points.\n\nArticle:\n{{ $json.cleaned_text }}\n\nProvide only the summary, nothing else."
+      },
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3.1,
+      "id": "c3d881ba-e362-441e-8d1c-b718e4480752",
+      "name": "Summarize Article",
+      "position": [
+        960,
+        -120
+      ]
+    },
+    {
+      "parameters": {
+        "prompt": "You are an expert analyst. Read the following article and extract 5 key insights or takeaways. Format as a numbered list (1. 2. 3. 4. 5.). Each insight should be concise and actionable.\n\nArticle:\n{{ $json.cleaned_text }}\n\nProvide only the insights list, nothing else."
+      },
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3.1,
+      "id": "92bbae77-bdf3-4eb8-a2d6-b3358c02e6f0",
+      "name": "Extract Insights",
+      "position": [
+        960,
+        120
+      ]
+    },
+    {
+      "parameters": {
+        "modelName": "models/gemma-3-27b-it",
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1,
+      "position": [
+        840,
+        -200
+      ],
+      "id": "149d8641-c6a5-46f1-b419-6d1476f66b80",
+      "name": "Google Gemini Model",
+      "credentials": {
+        "googlePalmApi": {
+          "id": "U2BuNHTHRQpdN8GM",
+          "name": "Google Gemini(PaLM) Api account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const summarizeResult = items[0].json;\nconst insightsResult = items[1].json;\nconst originalData = $node['Extract & Clean Text'].json;\n\nconst summary = summarizeResult.output || summarizeResult.text || '';\nconst insights = insightsResult.output || insightsResult.text || '';\n\nreturn [{\n  json: {\n    summary: summary.trim(),\n    insights: insights.trim(),\n    session_id: originalData.session_id,\n    email: originalData.email,\n    source_url: originalData.source_url,\n    timestamp: originalData.timestamp\n  }\n}];"
+      },
+      "id": "c7e0d6c6-528c-460a-929b-b5d3473c6e2f",
+      "name": "Format Results",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1200,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "sheetId": "YOUR_SHEET_ID",
+        "sheetName": "Article_Processing",
+        "columns": "Session ID,Article URL,Summary,Insights,Email,Timestamp"
+      },
+      "id": "d8e9f0a1-b2c3-d4e5-f6a7-b8c9d0e1f2a3",
+      "name": "Google Sheets - Append Row",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4,
+      "position": [
+        1440,
+        -120
+      ],
+      "credentials": {
+        "googleSheetsOAuth2": {
+          "id": "YOUR_GOOGLE_SHEETS_CRED_ID",
+          "name": "Google Sheets OAuth2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "fromEmail": "your-email@gmail.com",
+        "toEmail": "{{ $json.email }}",
+        "subject": "📄 Article Summary & Insights - Session {{ $json.session_id }}",
+        "textPlain": "Hi,\n\nYour article has been processed successfully!\n\n━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\nARTICLE SUMMARY\n━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n{{ $json.summary }}\n\n━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\nKEY INSIGHTS\n━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n{{ $json.insights }}\n\n━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\nDETAILS\n━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\nArticle URL: {{ $json.source_url }}\nSession ID: {{ $json.session_id }}\nProcessed at: {{ $json.timestamp }}\n\nBest regards,\nAI Article Processing System"
+      },
+      "id": "e1f2a3b4-c5d6-e7f8-a9b0-c1d2e3f4a5b6",
+      "name": "Send Email to User",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2,
+      "position": [
+        1440,
+        120
+      ],
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "YOUR_GMAIL_CRED_ID",
+          "name": "Gmail OAuth2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "id": "ef2c187a-8a5e-4019-847c-968a2e493f57",
+      "name": "Respond to Webhook",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [
+        1680,
+        0
+      ]
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Webhook Trigger": {
+      "main": [
+        [
+          {
+            "node": "Firecrawl - Fetch Article",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Firecrawl - Fetch Article": {
+      "main": [
+        [
+          {
+            "node": "Extract & Clean Text",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract & Clean Text": {
+      "main": [
+        [
+          {
+            "node": "Summarize Article",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Extract Insights",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Summarize Article": {
+      "main": [
+        [
+          {
+            "node": "Format Results",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract Insights": {
+      "main": [
+        [
+          {
+            "node": "Format Results",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Google Gemini Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Summarize Article",
+            "type": "ai_languageModel",
+            "index": 0
+          },
+          {
+            "node": "Extract Insights",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format Results": {
+      "main": [
+        [
+          {
+            "node": "Google Sheets - Append Row",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Send Email to User",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Sheets - Append Row": {
+      "main": [
+        [
+          {
+            "node": "Respond to Webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Email to User": {
+      "main": [
+        [
+          {
+            "node": "Respond to Webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": false,
+    "timeSavedMode": "fixed",
+    "timezone": "Asia/Dhaka",
+    "callerPolicy": "workflowsFromSameOwner"
+  },
+  "versionId": "bf947c00-ee93-4412-977d-1c103580ebb9",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "7cf1ba9878b976b0c6fb2c66d2965884030d45313821dc04f658b91501afa133"
+  },
+  "id": "zjG8px1tbsiNgqeh",
+  "tags": [
+    "article-processing",
+    "firecrawl",
+    "ai-summarization",
+    "google-sheets",
+    "email-notification"
+  ]
+}

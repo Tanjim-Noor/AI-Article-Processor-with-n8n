@@ -1,0 +1,379 @@
+{
+  "name": "AI Article Processing Workflow",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "article-processor",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "f1014411-6a77-4707-8b4c-09361a47346e",
+      "name": "Webhook Trigger",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 1,
+      "position": [
+        4896,
+        1984
+      ],
+      "webhookId": "01539a48-ffc2-4b96-8e42-d26c82ec4649"
+    },
+    {
+      "parameters": {
+        "jsCode": "const firecrawlResponse = items[0].json;\nconst markup = firecrawlResponse.data?.markdown || firecrawlResponse.data?.content || '';\nconst webhookData = $node['Webhook Trigger'].json.body;\n\nlet text = markup\n  .replace(/[*_#\\-\\[\\]()]/g, '')\n  .replace(/\\n\\n+/g, '\\n')\n  .replace(/\\s+/g, ' ')\n  .trim();\n\nreturn [{\n  json: {\n    cleaned_text: text.slice(0, 8000),\n    source_url: webhookData.article_url,\n    email: webhookData.email,\n    session_id: webhookData.session_id,\n    timestamp: new Date().toISOString()\n  }\n}];"
+      },
+      "id": "f0830a27-374f-4df6-bc00-b433ec6991c2",
+      "name": "Extract & Clean Text",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        5584,
+        1984
+      ]
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=You are an expert content summarizer. Read thefollowing article and provide a concise summary in 3-5 sentences. Be clear, informative, and capture the main points.\\n\\nArticle:\\n{{ $json.cleaned_text }}\\n\\nProvide only the summary, nothing else.",
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3.1,
+      "id": "9b19d6d8-1934-4fe7-a4fa-d9533674d127",
+      "name": "Summarize Article",
+      "position": [
+        6144,
+        1728
+      ]
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=You are an expert analyst. Read the following article and extract 5 key insights or takeaways. Format as a numbered list (1. 2. 3. 4. 5.). Each insight should be concise and actionable.\\n\\nArticle:\\n{{ $json.cleaned_text }}\\n\\nProvide only the insights list, nothing else.",
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3.1,
+      "id": "f7a22c34-8ed2-4072-b635-b7ad284897df",
+      "name": "Extract Insights",
+      "position": [
+        6128,
+        2240
+      ]
+    },
+    {
+      "parameters": {
+        "modelName": "models/gemma-3-27b-it",
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1,
+      "position": [
+        6144,
+        1984
+      ],
+      "id": "c359f323-c719-4b7c-9d7b-c804339d67bf",
+      "name": "Google Gemini Model",
+      "credentials": {
+        "googlePalmApi": {
+          "id": "U2BuNHTHRQpdN8GM",
+          "name": "Google Gemini(PaLM) Api account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const summarizeResult = items[0].json;\nconst insightsResult = items[1].json;\nconst originalData = $node['Extract & Clean Text'].json;\n\nconst summary = summarizeResult.output || summarizeResult.text || '';\nconst insights = insightsResult.output || insightsResult.text || '';\n\nreturn [{\n  json: {\n    summary: summary.trim(),\n    insights: insights.trim(),\n    session_id: originalData.session_id,\n    email: originalData.email,\n    source_url: originalData.source_url,\n    timestamp: originalData.timestamp\n  }\n}];"
+      },
+      "id": "53571dd8-6310-4ccd-95c2-9c46d142aba7",
+      "name": "Format Results",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        6800,
+        2000
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "1_RUMCKLxEMtP91VVbHMMSHfhd_uWLYtt9dVkFCuTqUE",
+          "mode": "list",
+          "cachedResultName": "n8n Ostad Assignment",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1_RUMCKLxEMtP91VVbHMMSHfhd_uWLYtt9dVkFCuTqUE/edit?usp=drivesdk"
+        },
+        "sheetName": "Article_Processing",
+        "columns": {
+          "0": "S",
+          "1": "e",
+          "2": "s",
+          "3": "s",
+          "4": "i",
+          "5": "o",
+          "6": "n",
+          "7": " ",
+          "8": "I",
+          "9": "D",
+          "10": ",",
+          "11": "A",
+          "12": "r",
+          "13": "t",
+          "14": "i",
+          "15": "c",
+          "16": "l",
+          "17": "e",
+          "18": " ",
+          "19": "U",
+          "20": "R",
+          "21": "L",
+          "22": ",",
+          "23": "S",
+          "24": "u",
+          "25": "m",
+          "26": "m",
+          "27": "a",
+          "28": "r",
+          "29": "y",
+          "30": ",",
+          "31": "I",
+          "32": "n",
+          "33": "s",
+          "34": "i",
+          "35": "g",
+          "36": "h",
+          "37": "t",
+          "38": "s",
+          "39": ",",
+          "40": "E",
+          "41": "m",
+          "42": "a",
+          "43": "i",
+          "44": "l",
+          "45": ",",
+          "46": "T",
+          "47": "i",
+          "48": "m",
+          "49": "e",
+          "50": "s",
+          "51": "t",
+          "52": "a",
+          "53": "m",
+          "54": "p",
+          "mappingMode": "defineBelow",
+          "value": {},
+          "matchingColumns": [],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "id": "234ae3f6-c77e-4d0a-9b8e-8ac1851f6f5f",
+      "name": "Google Sheets - Append Row",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4,
+      "position": [
+        7056,
+        1760
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "BICZvAUNBGPzZzW7",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "sendTo": "rubiccube1234@gmail.com",
+        "subject": "📄 Article Summary & Insights - Session {{ $json.session_id }}",
+        "options": {}
+      },
+      "id": "44211404-678b-4ce8-aa1c-32a7c832dc43",
+      "name": "Send Email to User",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2,
+      "position": [
+        7056,
+        2176
+      ],
+      "webhookId": "379d8f11-3a28-489b-8927-03915a05f7f1",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "WP92iARETfq8rIQc",
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "id": "4862d5a2-ce81-4b03-9827-b83a0bbd056d",
+      "name": "Respond to Webhook",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [
+        7296,
+        2016
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "Crawling",
+        "operation": "crawl",
+        "crawlOptions": {},
+        "requestOptions": {}
+      },
+      "type": "@mendable/n8n-nodes-firecrawl.firecrawl",
+      "typeVersion": 1,
+      "position": [
+        5264,
+        1984
+      ],
+      "id": "ac9385e0-6cdc-438f-9944-d965c3188ed5",
+      "name": "Crawl a website and scrape all pages",
+      "credentials": {
+        "firecrawlApi": {
+          "id": "p44GWrD0S9viuJye",
+          "name": "Firecrawl account"
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Webhook Trigger": {
+      "main": [
+        [
+          {
+            "node": "Crawl a website and scrape all pages",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract & Clean Text": {
+      "main": [
+        [
+          {
+            "node": "Summarize Article",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Extract Insights",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Summarize Article": {
+      "main": [
+        [
+          {
+            "node": "Format Results",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Gemini Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Summarize Article",
+            "type": "ai_languageModel",
+            "index": 0
+          },
+          {
+            "node": "Extract Insights",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format Results": {
+      "main": [
+        [
+          {
+            "node": "Google Sheets - Append Row",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Send Email to User",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Sheets - Append Row": {
+      "main": [
+        [
+          {
+            "node": "Respond to Webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Email to User": {
+      "main": [
+        [
+          {
+            "node": "Respond to Webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Crawl a website and scrape all pages": {
+      "main": [
+        [
+          {
+            "node": "Extract & Clean Text",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract Insights": {
+      "main": [
+        [
+          {
+            "node": "Format Results",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": false,
+    "timeSavedMode": "fixed",
+    "timezone": "Asia/Dhaka",
+    "callerPolicy": "workflowsFromSameOwner"
+  },
+  "versionId": "c8c65a95-89f8-4186-b9ce-b2d0e2f087c7",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "7cf1ba9878b976b0c6fb2c66f2965884030d45313821dc04f658b91501afa133"
+  },
+  "id": "zjG8px1tbsiNgqeh",
+  "tags": []
+}
